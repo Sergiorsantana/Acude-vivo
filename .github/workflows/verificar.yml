@@ -22,14 +22,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v10
         with:
-          # a versão mais antiga que o runner do GitHub ainda oferece
-          python-version: "3.10"
+          # mesma versão do uv usada para gerar o uv.lock e o requirements.txt
+          version: "0.13.9"
+          # o piso declarado em apps/coleta/pyproject.toml (o uv baixa o 3.9)
+          python-version: "3.9"
+          working-directory: apps/coleta
       - name: Validar dados.json e GeoJSON
-        run: python apps/coleta/validar_snapshot.py
+        working-directory: apps/coleta
+        run: uv run --locked validar_snapshot.py
       - name: Compilar os scripts da coleta
-        run: python -m py_compile apps/coleta/*.py
+        working-directory: apps/coleta
+        run: uv run --locked python -m py_compile *.py
 
   api:
     name: API (FastAPI)
@@ -39,20 +44,25 @@ jobs:
         working-directory: apps/api
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v10
         with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: apps/api/requirements.txt
-      - run: pip install -r requirements.txt
+          # mesma versão do uv usada para gerar o uv.lock e o requirements.txt
+          version: "0.13.9"
+          working-directory: apps/api
+          enable-cache: true
+      - run: uv sync --locked
+      - name: requirements.txt bate com o uv.lock
+        run: |
+          uv export --frozen --no-hashes --no-emit-project -o requirements.txt
+          git diff --exit-code requirements.txt
       - name: Subir a API e testar os endpoints
         run: |
-          uvicorn app.main:app --port 8000 &
+          uv run --locked uvicorn app.main:app --port 8000 &
           for i in $(seq 30); do curl -sf http://localhost:8000/health && break; sleep 1; done
           curl -sf http://localhost:8000/health | grep -q '"ok":true'
           curl -sf -D cabecalhos.txt http://localhost:8000/v1/dados -o dados.json
           grep -qi '^cache-control: no-store' cabecalhos.txt
-          python -c "import json; d = json.load(open('dados.json')); assert d['reservatorios'] and d['municipios'], 'snapshot vazio'"
+          uv run --locked python -c "import json; d = json.load(open('dados.json')); assert d['reservatorios'] and d['municipios'], 'snapshot vazio'"
           echo "API ok"
 
   web:

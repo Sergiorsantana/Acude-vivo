@@ -1,6 +1,6 @@
 """Gera os gráficos SVG do README a partir de dados.json.
 
-Uso:  python gerar_graficos.py   (lê apps/api/data/dados.json, grava em docs/graficos/)
+Uso:  uv run gerar_graficos.py   (lê apps/api/data/dados.json, grava em docs/graficos/)
 
 Os SVGs seguem o tema claro/escuro de quem visita o GitHub.
 """

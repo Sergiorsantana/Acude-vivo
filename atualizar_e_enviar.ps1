@@ -20,19 +20,36 @@ function Registrar($msg) {
 Set-Location $raiz
 Registrar "Início"
 
+# O Python da coleta roda pelo uv (https://docs.astral.sh/uv/).
+# O Agendador de Tarefas nem sempre enxerga o PATH do usuário, então procura também no lugar padrão da instalação.
+$uv = (Get-Command uv -ErrorAction SilentlyContinue).Source
+if (-not $uv) {
+    $padrao = Join-Path $env:USERPROFILE ".local\bin\uv.exe"
+    if (Test-Path $padrao) { $uv = $padrao }
+}
+# Sem o uv, cai no python do PATH (os scripts só usam a biblioteca padrão).
+if ($uv) {
+    $py = @($uv, "run", "--frozen")
+} else {
+    Registrar "AVISO: uv não encontrado, usando o python do PATH. Instale o uv com:  powershell -ExecutionPolicy ByPass -c `"irm https://astral.sh/uv/install.ps1 | iex`""
+    $py = @("python")
+}
+$pyExe = $py[0]
+$pyArgs = @($py | Select-Object -Skip 1)
+
 # 1. traz o que estiver no GitHub (evita conflito no envio)
 git pull --rebase --autostash 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encoding utf8 }
 
 # 2. baixa os dados (grava direto em apps/api/data e apps/web/public/geo)
 Set-Location $app
-python atualizar_dados.py 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encoding utf8 }
+& $pyExe @pyArgs atualizar_dados.py 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encoding utf8 }
 if ($LASTEXITCODE -ne 0) {
     Registrar "ERRO: a coleta falhou (fonte fora do ar?). Nada foi enviado."
     exit 1
 }
 
 # 2b. confere o snapshot antes de qualquer envio (um dado ruim não chega à Vercel)
-python validar_snapshot.py 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encoding utf8 }
+& $pyExe @pyArgs validar_snapshot.py 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encoding utf8 }
 if ($LASTEXITCODE -ne 0) {
     Set-Location $raiz
     git checkout -- apps/api/data/dados.json apps/web/public/geo/municipios.geojson apps/web/public/geo/transposicao.geojson 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encoding utf8 }
@@ -41,7 +58,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # 3. redesenha os gráficos do README
-python gerar_graficos.py 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encoding utf8 }
+& $pyExe @pyArgs gerar_graficos.py 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encoding utf8 }
 
 # 4. envia ao GitHub
 Set-Location $raiz

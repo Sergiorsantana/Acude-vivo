@@ -1,6 +1,6 @@
 """Confere se o snapshot gerado pela coleta tem o formato que o site espera.
 
-Uso:  python validar_snapshot.py
+Uso:  uv run validar_snapshot.py
 
 Lê apps/api/data/dados.json e os GeoJSON de apps/web/public/geo.
 Sai com código 1 e lista os problemas se algo estiver fora do formato.

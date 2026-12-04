@@ -93,13 +93,11 @@ Metodologia, cálculos e limitações estão na rota `/sobre` do app.
 
 ## Rodar no seu computador
 
-Dois processos, na raiz do repositório.
+Dois processos, na raiz do repositório. O Python é gerenciado pelo [uv](https://docs.astral.sh/uv/), que baixa a versão certa do Python e instala as dependências do `uv.lock` sozinho.
 
 ```bash
 cd apps/api
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/uvicorn app.main:app --port 8000
+uv run uvicorn app.main:app --port 8000
 ```
 
 ```bash
@@ -110,7 +108,7 @@ npm run dev
 
 O mapa abre em http://localhost:3000. A API fica em http://localhost:8000 (`GET /health` e `GET /v1/dados`). `NEXT_PUBLIC_API_URL` aponta para a API; o padrão é `http://localhost:8000` (veja `apps/web/.env.example`).
 
-Para baixar dados novos: `python3 apps/coleta/atualizar_dados.py` (só Python 3.9+, sem pacotes). Mais detalhes em [`apps/coleta/README.md`](apps/coleta/README.md).
+Para baixar dados novos: `cd apps/coleta && uv run atualizar_dados.py` (só biblioteca padrão, Python 3.9+). Mais detalhes em [`apps/coleta/README.md`](apps/coleta/README.md).
 
 ## Publicar na Vercel
 

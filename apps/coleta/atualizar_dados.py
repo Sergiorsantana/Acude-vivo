@@ -12,8 +12,8 @@ Fontes (todas públicas, sem cadastro):
 Opcional (você fornece): dados_externos/decretos.csv e dados_externos/carro_pipa.csv
 com uma coluna "cod_ibge" (veja o README.md desta pasta).
 
-Uso:  python atualizar_dados.py          (1ª execução leva alguns minutos)
-      python atualizar_dados.py --rapido (pula chuva e camadas fixas já baixadas)
+Uso:  uv run atualizar_dados.py          (1ª execução leva alguns minutos)
+      uv run atualizar_dados.py --rapido (pula chuva e camadas fixas já baixadas)
 """
 import csv
 import gzip

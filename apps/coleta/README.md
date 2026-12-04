@@ -7,7 +7,7 @@ Baixa os dados públicos (ANA, IBGE, Monitor de Secas, Open-Meteo) e gera o snap
 Dentro desta pasta:
 
 ```
-python atualizar_dados.py
+uv run atualizar_dados.py
 ```
 
 A primeira execução baixa um ano de medições de todos os açudes e leva alguns minutos. As seguintes baixam só o que é novo. Com `--rapido`, pula a chuva e reaproveita as camadas fixas já baixadas.
@@ -23,7 +23,7 @@ O script grava direto nos apps publicados:
 Para redesenhar os gráficos do README da raiz (`docs/graficos/`):
 
 ```
-python gerar_graficos.py
+uv run gerar_graficos.py
 ```
 
 ## Atualização diária automática
@@ -47,10 +47,16 @@ Esses dados não têm download automático. Para incluir:
 
 1. Copie `dados_externos/decretos.modelo.csv` para `dados_externos/decretos.csv` (ou `carro_pipa.modelo.csv` para `carro_pipa.csv`).
 2. Preencha uma linha por município. A coluna `cod_ibge` é obrigatória; as outras aparecem no mapa como estiverem.
-3. Rode `python atualizar_dados.py`.
+3. Rode `uv run atualizar_dados.py`.
 
 No mapa, ative a camada "Decretos / carro-pipa" para destacar esses municípios.
 
 ## Requisitos
 
-Python 3.9 ou mais novo. Não precisa instalar nenhum pacote.
+[uv](https://docs.astral.sh/uv/getting-started/installation/). Ele baixa o Python da versão em `.python-version` na primeira execução. Os scripts só usam a biblioteca padrão e rodam em Python 3.9 ou mais novo.
+
+No Windows, a tarefa diária procura o `uv` no PATH e em `%USERPROFILE%\.local\bin\uv.exe` (onde o instalador oficial o coloca). Se não achar, ela usa o `python` do PATH e registra um aviso no log; a coleta funciona igual. Para instalar o uv lá:
+
+```
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
