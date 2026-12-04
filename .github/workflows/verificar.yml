@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           # mesma versão do uv usada para gerar o uv.lock e o requirements.txt
           version: "0.13.9"
@@ -44,7 +44,7 @@ jobs:
         working-directory: apps/api
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           # mesma versão do uv usada para gerar o uv.lock e o requirements.txt
           version: "0.13.9"
