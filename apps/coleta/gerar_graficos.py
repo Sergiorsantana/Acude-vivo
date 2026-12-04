@@ -1,6 +1,6 @@
 """Gera os gráficos SVG do README a partir de dados.json.
 
-Uso:  python gerar_graficos.py   (grava em ../docs/graficos/)
+Uso:  python gerar_graficos.py   (lê apps/api/data/dados.json, grava em docs/graficos/)
 
 Os SVGs seguem o tema claro/escuro de quem visita o GitHub.
 """
@@ -9,9 +9,9 @@ from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-PASTA = Path(__file__).resolve().parent
-SAIDA = PASTA.parent / "docs" / "graficos"
-D = json.loads((PASTA / "dados.json").read_text(encoding="utf-8"))
+RAIZ = Path(__file__).resolve().parents[2]
+SAIDA = RAIZ / "docs" / "graficos"
+D = json.loads((RAIZ / "apps" / "api" / "data" / "dados.json").read_text(encoding="utf-8"))
 UF_NOME = {"AL": "Alagoas", "BA": "Bahia", "CE": "Ceará", "MA": "Maranhão", "PB": "Paraíba",
            "PE": "Pernambuco", "PI": "Piauí", "RN": "Rio Grande do Norte", "SE": "Sergipe"}
 MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]

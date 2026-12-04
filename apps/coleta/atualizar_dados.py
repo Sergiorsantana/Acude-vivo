@@ -10,7 +10,7 @@ Fontes (todas públicas, sem cadastro):
   - Open-Meteo ........... chuva dos últimos 30 dias e previsão de 15 dias
 
 Opcional (você fornece): dados_externos/decretos.csv e dados_externos/carro_pipa.csv
-com uma coluna "cod_ibge" (veja o LEIAME.md).
+com uma coluna "cod_ibge" (veja o README.md desta pasta).
 
 Uso:  python atualizar_dados.py          (1ª execução leva alguns minutos)
       python atualizar_dados.py --rapido (pula chuva e camadas fixas já baixadas)
@@ -33,9 +33,12 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 PASTA = Path(__file__).resolve().parent
+APPS = PASTA.parent
 CACHE = PASTA / "cache"
 EXTERNOS = PASTA / "dados_externos"
-SAIDA = PASTA / "dados.json"
+# O snapshot vai direto para os apps publicados na Vercel (cada um só enxerga a própria pasta).
+SAIDA = APPS / "api" / "data" / "dados.json"
+GEO = APPS / "web" / "public" / "geo"
 SAR = "https://www.ana.gov.br/sar0/"
 ARC = "https://www.snirh.gov.br/arcgis/rest/services/"
 UFS = {"21": "MA", "22": "PI", "23": "CE", "24": "RN", "25": "PB",
@@ -419,7 +422,7 @@ def ibge_municipios():
                     mun[i]["pop"] = int(s["serie"]["2022"])
         except Exception as e:
             log(f"  população {UFS[cod]}: {e}")
-    arq = PASTA / "municipios.geojson"
+    arq = GEO / "municipios.geojson"
     if not arq.exists() or not RAPIDO:
         g = get("https://servicodados.ibge.gov.br/api/v3/malhas/regioes/2?formato="
                 "application/vnd.geo+json&intrarregiao=municipio&qualidade=minima", timeout=240)
@@ -444,7 +447,7 @@ def centroide(geom):
 
 # ---------------------------------------------------------------- transposição
 def transposicao():
-    arq = PASTA / "transposicao.geojson"
+    arq = GEO / "transposicao.geojson"
     if arq.exists() and RAPIDO and (CACHE / "pisf_mun.json").exists():
         b = json.loads((CACHE / "pisf_mun.json").read_text())
         if isinstance(b, dict):
@@ -593,6 +596,8 @@ def main():
     t0 = time.time()
     (CACHE / "sar").mkdir(parents=True, exist_ok=True)
     EXTERNOS.mkdir(exist_ok=True)
+    GEO.mkdir(parents=True, exist_ok=True)
+    SAIDA.parent.mkdir(parents=True, exist_ok=True)
 
     log("Listando reservatórios do SAR/ANA…")
     res = lista_sar()

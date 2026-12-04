@@ -6,11 +6,9 @@
 
 **548 açudes · 1.794 municípios · 9 estados · 100% dados públicos**
 
-[![Publicação](https://github.com/Sergiorsantana/Acude-vivo/actions/workflows/atualizar.yml/badge.svg)](https://github.com/Sergiorsantana/Acude-vivo/actions/workflows/atualizar.yml)
-[![Último dado](https://img.shields.io/github/last-commit/Sergiorsantana/Acude-vivo?path=monitor-reservatorios%2Fdados.json&label=dados%20atualizados&color=0e7490)](https://github.com/Sergiorsantana/Acude-vivo/commits/main/monitor-reservatorios/dados.json)
+[![Último dado](https://img.shields.io/github/last-commit/Sergiorsantana/Acude-vivo?path=apps%2Fapi%2Fdata%2Fdados.json&label=dados%20atualizados&color=0e7490)](https://github.com/Sergiorsantana/Acude-vivo/commits/main/apps/api/data/dados.json)
 [![Site](https://img.shields.io/badge/site-no%20ar-0e7490?logo=githubpages&logoColor=white)](https://sergiorsantana.github.io/Acude-vivo/)
 [![Python](https://img.shields.io/badge/python-3.9%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
-[![Sem dependências](https://img.shields.io/badge/depend%C3%AAncias-zero-16a34a)](#rodar-no-seu-computador)
 [![Licença](https://img.shields.io/github/license/Sergiorsantana/Acude-vivo?color=8c959f)](LICENSE)
 [![Estrelas](https://img.shields.io/github/stars/Sergiorsantana/Acude-vivo?style=social)](https://github.com/Sergiorsantana/Acude-vivo/stargazers)
 
@@ -73,13 +71,13 @@ flowchart LR
     E[IBGE<br/>população e malha] --> P
     F[Monitor de Secas<br/>ANA/FUNCEME] --> P
     G[Open-Meteo<br/>chuva] --> P
-    P(["atualizar_dados.py<br/>todo dia às 7h"]) --> J[dados.json]
-    J --> M[🗺️ Mapa]
-    J --> R[📄 Relatório]
+    P(["apps/coleta<br/>todo dia às 7h"]) --> J[dados.json]
+    J --> API[apps/api · FastAPI]
+    API --> M[🗺️ apps/web · mapa e relatório]
     J --> S[📊 Gráficos do README]
 ```
 
-Uma tarefa agendada roda o script todo dia às 7h, salva os dados novos, redesenha os gráficos acima e envia ao GitHub, que publica o site. Nenhum servidor, nenhum banco de dados, nenhum custo.
+Uma tarefa agendada roda o script todo dia às 7h, salva os dados novos, redesenha os gráficos acima e envia ao GitHub. O push na `main` republica dois projetos na Vercel: o site em Next.js (`apps/web`) e a API em FastAPI (`apps/api`), que só entrega o `dados.json`. Não há banco de dados. A coleta continua no computador no Brasil, porque a ANA não responde a servidores fora do país.
 
 ## Fontes
 
@@ -91,23 +89,45 @@ Todos os dados são públicos e gratuitos:
 - **Open-Meteo**: chuva observada e prevista
 - **Esri World Imagery e Wayback**: imagens de satélite
 
-Metodologia, cálculos e limitações estão em [`sobre.html`](https://sergiorsantana.github.io/Acude-vivo/monitor-reservatorios/sobre.html).
+Metodologia, cálculos e limitações estão na rota `/sobre` do app.
 
 ## Rodar no seu computador
 
-Precisa só de Python 3.9 ou mais novo. Nenhum pacote para instalar.
+Dois processos, na raiz do repositório.
 
 ```bash
-git clone https://github.com/Sergiorsantana/Acude-vivo.git
-cd Acude-vivo/monitor-reservatorios
-python servidor.py
+cd apps/api
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn app.main:app --port 8000
 ```
 
-O app abre em http://localhost:8765 e se atualiza a cada 12 horas enquanto estiver aberto. Mais detalhes em [`LEIAME.md`](monitor-reservatorios/LEIAME.md).
+```bash
+cd apps/web
+npm install
+npm run dev
+```
+
+O mapa abre em http://localhost:3000. A API fica em http://localhost:8000 (`GET /health` e `GET /v1/dados`). `NEXT_PUBLIC_API_URL` aponta para a API; o padrão é `http://localhost:8000` (veja `apps/web/.env.example`).
+
+Para baixar dados novos: `python3 apps/coleta/atualizar_dados.py` (só Python 3.9+, sem pacotes). Mais detalhes em [`apps/coleta/README.md`](apps/coleta/README.md).
+
+## Publicar na Vercel
+
+Três pastas em `apps/`: `coleta` (roda só no computador no Brasil), `api` e `web` (publicados na Vercel). A URL pública é a que a Vercel mostra no projeto `web` depois do primeiro deploy.
+
+| Projeto | Root Directory | Framework |
+|---|---|---|
+| `web` | `apps/web` | Next.js |
+| `api` | `apps/api` | FastAPI |
+
+No projeto `api`, defina `CORS_ORIGINS` com a URL do `web` (e `http://localhost:3000` se for testar local contra a API publicada). No projeto `web`, defina `NEXT_PUBLIC_API_URL` com a URL do `api`, sem barra no fim.
+
+O snapshot que a API lê está em `apps/api/data/dados.json`. A malha e a transposição estão em `apps/web/public/geo/`. A coleta grava direto nesses caminhos.
 
 ## Atualização automática
 
-O site da ANA não responde a servidores fora do Brasil, então a coleta roda num computador no Brasil: o script [`atualizar_e_enviar.ps1`](atualizar_e_enviar.ps1) é executado todo dia pelo Agendador de Tarefas do Windows, baixa os dados, redesenha os gráficos e envia ao GitHub. A cada envio, o workflow [`publicar`](.github/workflows/atualizar.yml) republica o site.
+O site da ANA não responde a servidores fora do Brasil, então a coleta roda num computador no Brasil: o script [`atualizar_e_enviar.ps1`](atualizar_e_enviar.ps1) é executado todo dia pelo Agendador de Tarefas do Windows, roda `apps/coleta`, que grava o snapshot direto em `apps/api` e `apps/web`, redesenha os gráficos e envia ao GitHub. O push republica os dois projetos na Vercel.
 
 Para rodar na hora: `powershell -ExecutionPolicy Bypass -File .\atualizar_e_enviar.ps1`. Rode `git pull` antes de enviar alterações feitas à mão.
 

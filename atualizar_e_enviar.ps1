@@ -1,10 +1,11 @@
-﻿# Atualiza os dados do Açude Vivo e envia ao GitHub (o site se republica sozinho).
+﻿# Atualiza os dados do Açude Vivo e envia ao GitHub.
+# O push na main republica os projetos web e api na Vercel.
 # Roda todo dia pelo Agendador de Tarefas do Windows ("Acude Vivo - atualizar dados").
 # Para rodar na mão:  powershell -ExecutionPolicy Bypass -File .\atualizar_e_enviar.ps1
 
 $ErrorActionPreference = "Continue"
 $raiz = $PSScriptRoot
-$app = Join-Path $raiz "monitor-reservatorios"
+$app = Join-Path $raiz "apps\coleta"
 $logDir = Join-Path $raiz "logs"
 New-Item -ItemType Directory -Force $logDir | Out-Null
 $log = Join-Path $logDir ("atualizacao_{0:yyyy-MM}.log" -f (Get-Date))
@@ -22,7 +23,7 @@ Registrar "Início"
 # 1. traz o que estiver no GitHub (evita conflito no envio)
 git pull --rebase --autostash 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encoding utf8 }
 
-# 2. baixa os dados
+# 2. baixa os dados (grava direto em apps/api/data e apps/web/public/geo)
 Set-Location $app
 python atualizar_dados.py 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encoding utf8 }
 if ($LASTEXITCODE -ne 0) {
@@ -35,7 +36,7 @@ python gerar_graficos.py 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encodi
 
 # 4. envia ao GitHub
 Set-Location $raiz
-git add monitor-reservatorios/dados.json monitor-reservatorios/municipios.geojson monitor-reservatorios/transposicao.geojson docs/graficos
+git add apps/api/data/dados.json apps/web/public/geo/municipios.geojson apps/web/public/geo/transposicao.geojson docs/graficos
 git diff --cached --quiet
 if ($LASTEXITCODE -eq 0) {
     Registrar "Sem mudanças nos dados."
