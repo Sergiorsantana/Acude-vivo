@@ -1,0 +1,72 @@
+# Confere o projeto a cada PR e a cada push em develop e main.
+# Não publica nada: a publicação é feita pela Vercel.
+name: Verificar
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verificar-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    name: Snapshot da coleta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - name: Validar dados.json e GeoJSON
+        run: python apps/coleta/validar_snapshot.py
+      - name: Compilar os scripts da coleta
+        run: python -m py_compile apps/coleta/*.py
+
+  api:
+    name: API (FastAPI)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Subir a API e testar os endpoints
+        run: |
+          uvicorn app.main:app --port 8000 &
+          for i in $(seq 30); do curl -sf http://localhost:8000/health && break; sleep 1; done
+          curl -sf http://localhost:8000/health | grep -q '"ok":true'
+          curl -sf -D cabecalhos.txt http://localhost:8000/v1/dados -o dados.json
+          grep -qi '^cache-control: no-store' cabecalhos.txt
+          python -c "import json; d = json.load(open('dados.json')); assert d['reservatorios'] and d['municipios'], 'snapshot vazio'"
+          echo "API ok"
+
+  web:
+    name: Site (Next.js)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - name: Build (inclui checagem de tipos)
+        run: npm run build
