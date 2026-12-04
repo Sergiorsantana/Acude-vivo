@@ -31,6 +31,15 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
+# 2b. confere o snapshot antes de qualquer envio (um dado ruim não chega à Vercel)
+python validar_snapshot.py 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encoding utf8 }
+if ($LASTEXITCODE -ne 0) {
+    Set-Location $raiz
+    git checkout -- apps/api/data/dados.json apps/web/public/geo/municipios.geojson apps/web/public/geo/transposicao.geojson 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encoding utf8 }
+    Registrar "ERRO: o snapshot gerado está fora do formato (detalhes acima). Nada foi enviado; os arquivos voltaram à última versão enviada."
+    exit 1
+}
+
 # 3. redesenha os gráficos do README
 python gerar_graficos.py 2>&1 | ForEach-Object { Add-Content $log "  $_" -Encoding utf8 }
 
