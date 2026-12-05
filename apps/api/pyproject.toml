@@ -1,0 +1,12 @@
+[project]
+name = "acude-vivo-api"
+version = "1.0.0"
+description = "API de leitura do snapshot do Açude Vivo"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.32",
+]
+
+[tool.vercel]
+entrypoint = "app.main:app"

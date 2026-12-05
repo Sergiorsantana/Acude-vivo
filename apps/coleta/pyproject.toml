@@ -1,0 +1,6 @@
+[project]
+name = "acude-vivo-coleta"
+version = "1.0.0"
+description = "Coleta dos dados públicos do Açude Vivo (só biblioteca padrão)"
+requires-python = ">=3.9"
+dependencies = []

@@ -1,10 +1,14 @@
 # histórico baixado do SAR (é refeito pelo script)
-monitor-reservatorios/cache/
+apps/coleta/cache/
 # planilhas próprias de decretos/carro-pipa (podem ter dados internos)
-monitor-reservatorios/dados_externos/*.csv
-!monitor-reservatorios/dados_externos/*.modelo.csv
-# arquivo antigo, substituído por dados.json
-monitor-reservatorios/dados_ana.json
+apps/coleta/dados_externos/*.csv
+!apps/coleta/dados_externos/*.modelo.csv
 __pycache__/
 logs/
 .claude/
+node_modules/
+.next/
+.venv/
+apps/api/.venv/
+# metadados locais da ferramenta de design Impeccable
+.impeccable/
