@@ -28,7 +28,7 @@ uv run gerar_graficos.py
 
 ## Atualização diária automática
 
-A tarefa "Acude Vivo - atualizar dados" do Agendador de Tarefas do Windows roda `..\..\atualizar_e_enviar.ps1` todo dia às 7h (ou assim que o PC ligar, se estiver desligado nesse horário). Ela baixa os dados, redesenha os gráficos e envia ao GitHub. O push na `main` republica a API e o site na Vercel. O registro fica em `logs\` na raiz.
+A tarefa "Acude Vivo - atualizar dados" do Agendador de Tarefas do Windows roda `..\..\atualizar_e_enviar.py` com `pythonw` (sem janela de console) todo dia às 7h, ou assim que o PC ligar se estiver desligado nesse horário. Antes de enviar, confere o snapshot com `validar_snapshot.py`. Ela baixa os dados, redesenha os gráficos e envia ao GitHub. O push na `main` republica a API e o site na Vercel. O registro fica em `logs\` na raiz.
 
 Se a ANA estiver fora do ar, o script usa o último histórico salvo dos açudes e atualiza o resto (chuva, IBGE, Monitor de Secas).
 

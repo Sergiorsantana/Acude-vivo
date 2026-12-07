@@ -128,7 +128,11 @@ export default function MapaApp() {
     return { resBy, munBy, months: dados ? rotulosMeses(dados.meses) : [] };
   }, [dados]);
 
-  const view: View = { month, uf, q, show, modo, basemap, lyMun, lyRes, lyPisf, lyDec };
+  // Memorizado: mover o mapa muda só `bounds`, e não deve redesenhar as camadas (fechava os popups).
+  const view: View = useMemo(
+    () => ({ month, uf, q, show, modo, basemap, lyMun, lyRes, lyPisf, lyDec }),
+    [month, uf, q, show, modo, basemap, lyMun, lyRes, lyPisf, lyDec],
+  );
 
   if (!dados || !geoMun || !geoPisf) {
     return (
