@@ -176,20 +176,23 @@ export default function CamadasMapa({ dados, ix, geoMun, geoPisf, view, acoes, o
       const m = cod ? ix.munBy.get(cod) : undefined;
       return { weight: 0.6, ...munPath(m, v, ix.resBy) };
     });
-    b.res.clearLayers();
-    if (v.lyRes) {
-      for (const r of dados.reservatorios) {
-        if (r.lat == null || !passFilter(r, v.uf, v.q)) continue;
-        const p = resPct(r, v.month);
-        const st = statusOf(p);
-        if (!v.show[showKey(st)]) continue;
-        const mk = b.markers.get(r.codigo);
-        if (!mk) continue;
-        mk.setStyle({ fillColor: COLOR[st] });
-        b.res.addLayer(mk);
-        if (mk.isPopupOpen()) mk.setPopupContent(resPopup(r, v, ix, dados));
+    // Atualiza só o que mudou: remover e recolocar todos os marcadores fecharia o popup aberto.
+    for (const r of dados.reservatorios) {
+      const mk = b.markers.get(r.codigo);
+      if (!mk) continue;
+      const st = statusOf(resPct(r, v.month));
+      const visivel = passFilter(r, v.uf, v.q) && v.show[showKey(st)];
+      if (!visivel) {
+        if (b.res.hasLayer(mk)) b.res.removeLayer(mk);
+        continue;
       }
+      mk.setStyle({ fillColor: COLOR[st] });
+      if (!b.res.hasLayer(mk)) b.res.addLayer(mk);
+      if (mk.isPopupOpen()) mk.setPopupContent(resPopup(r, v, ix, dados));
     }
+    if (v.lyRes) {
+      if (!map.hasLayer(b.res)) b.res.addTo(map);
+    } else if (map.hasLayer(b.res)) map.removeLayer(b.res);
     if (v.lyMun) {
       if (!map.hasLayer(b.mun)) b.mun.addTo(map);
     } else if (map.hasLayer(b.mun)) map.removeLayer(b.mun);

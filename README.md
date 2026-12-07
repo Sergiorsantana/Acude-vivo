@@ -125,9 +125,9 @@ O snapshot que a API lê está em `apps/api/data/dados.json`. A malha e a transp
 
 ## Atualização automática
 
-O site da ANA não responde a servidores fora do Brasil, então a coleta roda num computador no Brasil: o script [`atualizar_e_enviar.ps1`](atualizar_e_enviar.ps1) é executado todo dia pelo Agendador de Tarefas do Windows, roda `apps/coleta`, que grava o snapshot direto em `apps/api` e `apps/web`, redesenha os gráficos e envia ao GitHub. O push republica os dois projetos na Vercel.
+O site da ANA não responde a servidores fora do Brasil, então a coleta roda num computador no Brasil: o script [`atualizar_e_enviar.py`](atualizar_e_enviar.py) é executado todo dia pelo Agendador de Tarefas do Windows (com `pythonw`, sem janela), roda `apps/coleta`, que grava o snapshot direto em `apps/api` e `apps/web`, redesenha os gráficos e envia ao GitHub. O push republica os dois projetos na Vercel.
 
-Para rodar na hora: `powershell -ExecutionPolicy Bypass -File .\atualizar_e_enviar.ps1`. Rode `git pull` antes de enviar alterações feitas à mão.
+Para rodar na hora: `python atualizar_e_enviar.py`. Rode `git pull` antes de enviar alterações feitas à mão.
 
 ## Contribua
 
