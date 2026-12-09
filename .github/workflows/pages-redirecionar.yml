@@ -1,0 +1,35 @@
+# O site saiu do GitHub Pages e foi para a Vercel (https://acude-vivo-web.vercel.app).
+# Este workflow mantém o endereço antigo (sergiorsantana.github.io/Acude-vivo) funcionando:
+# publica ali só páginas que redirecionam para o equivalente no site novo,
+# para que links antigos (README, LinkedIn, artigo) continuem valendo.
+name: Redirecionar endereço antigo
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/pages-redirect/**", ".github/workflows/pages-redirecionar.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .github/pages-redirect
+      - id: deploy
+        uses: actions/deploy-pages@v4

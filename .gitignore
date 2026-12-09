@@ -12,3 +12,6 @@ node_modules/
 apps/api/.venv/
 # metadados locais da ferramenta de design Impeccable
 .impeccable/
+# material de divulgação e rascunho do artigo (só no computador)
+divulgacao/
+artigo/
