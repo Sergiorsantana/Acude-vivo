@@ -8,7 +8,7 @@
 
 [![Último dado](https://img.shields.io/github/last-commit/Sergiorsantana/Acude-vivo?path=apps%2Fapi%2Fdata%2Fdados.json&label=dados%20atualizados&color=0e7490)](https://github.com/Sergiorsantana/Acude-vivo/commits/main/apps/api/data/dados.json)
 [![Site](https://img.shields.io/badge/site-no%20ar-0e7490?logo=githubpages&logoColor=white)](https://sergiorsantana.github.io/Acude-vivo/)
-[![Python](https://img.shields.io/badge/python-3.9%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/python-3.9%2B%20coleta%20%C2%B7%203.12%20API-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 [![Licença](https://img.shields.io/github/license/Sergiorsantana/Acude-vivo?color=8c959f)](LICENSE)
 [![Estrelas](https://img.shields.io/github/stars/Sergiorsantana/Acude-vivo?style=social)](https://github.com/Sergiorsantana/Acude-vivo/stargazers)
 
