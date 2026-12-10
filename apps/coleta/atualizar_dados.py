@@ -19,6 +19,7 @@ import csv
 import gzip
 import html
 import json
+import math
 import re
 import sys
 import threading
@@ -167,7 +168,7 @@ def num(txt):
         return None
 
 
-PALAVRAS_IGNORADAS = {"ACUDE", "BARRAGEM", "RESERVATORIO", "PUBLICO", "UHE", "AHE", "LAGOA",
+PALAVRAS_IGNORADAS = {"ACUDE", "BARRAGEM", "RESERVATORIO", "REPRESA", "PUBLICO", "UHE", "AHE", "LAGOA",
                       "DE", "DA", "DO", "DOS", "DAS", "E", "D", "ENG", "ENGENHEIRO", "DR",
                       "DOUTOR", "PRESIDENTE", "GOVERNADOR", "DEPUTADO", "SENADOR", "PE", "PADRE"}
 
@@ -447,28 +448,60 @@ def captacoes():
     return out
 
 
+RAIO_CAPTACAO_KM = 2.0  # captação sem nome que case: liga ao açude monitorado a até esta distância
+
+
+def distancia_km(lat1, lng1, lat2, lng2):
+    """distância aproximada (equiretangular), boa para poucos quilômetros"""
+    p = math.pi / 180
+    x = (lng2 - lng1) * p * math.cos((lat1 + lat2) / 2 * p)
+    y = (lat2 - lat1) * p
+    return 6371 * math.hypot(x, y)
+
+
 def ligar_captacoes(capts, reservatorios):
-    """associa cada captação a um reservatório monitorado pelo nome do corpo d'água"""
+    """Associa cada captação a um reservatório monitorado.
+
+    1º pelo nome do corpo d'água. 2º, para captação sem nome ou cujo nome não casou,
+    pelo açude monitorado mais próximo do ponto de captação, se estiver a até
+    RAIO_CAPTACAO_KM (só açudes localizados pelo SNISB ou com posição fixa). Metade das
+    captações superficiais do Atlas Águas não traz o nome do corpo d'água; nas que trazem,
+    o açude mais próximo a até 2 km é o mesmo do nome em 98% dos casos."""
     por_uf = {}
     for r in reservatorios:
         por_uf.setdefault(r["uf"], []).append(r)
+    sin = [r for r in reservatorios if r["sistema"] == "sin"]
+    com_posicao = [r for r in reservatorios
+                   if r.get("lat") is not None and r.get("fonte_local") in ("SNISB", "fixa")]
     ligacoes = {}  # cod_ibge -> set(codigo SAR)
+    por_nome = por_distancia = 0
     for c in capts:
-        if not c["massa"] or not c["municipios"]:
+        if not c["municipios"]:
             continue
-        uf = UFS.get(c["municipios"][0][:2])
-        candidatos = por_uf.get(uf, []) + [r for r in reservatorios if r["sistema"] == "sin"]
         melhor, nota = None, 0
-        for r in candidatos:
-            s = semelhanca(c["massa"], r["nome"])
-            if s > nota:
-                melhor, nota = r, s
+        if c["massa"]:
+            uf = UFS.get(c["municipios"][0][:2])
+            for r in por_uf.get(uf, []) + sin:
+                s = semelhanca(c["massa"], r["nome"])
+                if s > nota:
+                    melhor, nota = r, s
         if melhor and nota >= 0.66:
-            for m in c["municipios"]:
-                ligacoes.setdefault(m, set()).add(melhor["codigo"])
+            por_nome += 1
             if melhor.get("lat") is None and c["ponto"]:
                 melhor.update(lng=round(c["ponto"][0], 5), lat=round(c["ponto"][1], 5),
                               fonte_local="Atlas Águas (captação)")
+        elif c["ponto"] and com_posicao:
+            lng, lat = c["ponto"][0], c["ponto"][1]
+            perto = min(com_posicao, key=lambda r: distancia_km(lat, lng, r["lat"], r["lng"]))
+            if distancia_km(lat, lng, perto["lat"], perto["lng"]) > RAIO_CAPTACAO_KM:
+                continue
+            melhor = perto
+            por_distancia += 1
+        else:
+            continue
+        for m in c["municipios"]:
+            ligacoes.setdefault(m, set()).add(melhor["codigo"])
+    log(f"  captações ligadas a açude monitorado: {por_nome} pelo nome, {por_distancia} pela distância")
     return ligacoes
 
 

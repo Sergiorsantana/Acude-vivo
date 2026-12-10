@@ -92,6 +92,32 @@ class Nomes(unittest.TestCase):
                          ["nd", "crit", "crit", "alert", "alert", "ok"])
 
 
+class LigarCaptacoes(unittest.TestCase):
+    def setUp(self):
+        self.res = [
+            {"codigo": 1, "nome": "EPITÁCIO PESSOA", "uf": "PB", "sistema": "ne",
+             "lat": -7.48, "lng": -36.13, "fonte_local": "SNISB"},
+            {"codigo": 2, "nome": "PITUAÇU", "uf": "BA", "sistema": "ne",
+             "lat": None, "lng": None},
+        ]
+
+    def test_pelo_nome_e_represa_ignorada(self):
+        capts = [{"massa": "Açude Epitácio Pessoa", "municipios": ["2504009"], "ponto": None},
+                 {"massa": "Represa do Pituaçu", "municipios": ["2927408"], "ponto": [-38.41, -12.96]}]
+        lig = ad.ligar_captacoes(capts, self.res)
+        self.assertEqual(lig, {"2504009": {1}, "2927408": {2}})
+        self.assertEqual(self.res[1]["fonte_local"], "Atlas Águas (captação)")
+
+    def test_sem_nome_pela_distancia(self):
+        perto = {"massa": "", "municipios": ["2500106"], "ponto": [-36.14, -7.48]}   # ~1 km
+        longe = {"massa": "", "municipios": ["2500205"], "ponto": [-36.30, -7.48]}   # ~19 km
+        lig = ad.ligar_captacoes([perto, longe], self.res)
+        self.assertEqual(lig, {"2500106": {1}})
+
+    def test_distancia(self):
+        self.assertAlmostEqual(ad.distancia_km(-7.0, -36.0, -7.0, -36.01), 1.1, delta=0.05)
+
+
 class Chuva(unittest.TestCase):
     def test_resumo_separa_observado_e_previsto(self):
         dias = [(ad.HOJE + timedelta(days=d)).isoformat() for d in range(-3, 3)]
