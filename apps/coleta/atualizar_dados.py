@@ -19,6 +19,7 @@ import csv
 import gzip
 import html
 import json
+import math
 import re
 import sys
 import threading
@@ -56,10 +57,54 @@ SIN = [
 ]
 HOJE = date.today()
 RAPIDO = "--rapido" in sys.argv
+CHUVA_COPIA_DIAS = 3  # idade máxima da chuva salva usada quando a Open-Meteo falha
 
 
 def log(msg):
     print(msg, flush=True)
+
+
+# Fontes que falharam nesta execução e foram cobertas pela última cópia salva.
+# Vão para o dados.json em "avisos", para ficar claro que parte do dado não é de hoje.
+AVISOS = []
+
+
+def aviso(msg):
+    AVISOS.append(msg)
+    log(f"  AVISO: {msg}")
+
+
+def gravar(arq, texto):
+    """grava de forma atômica: um arquivo pela metade (queda de luz, erro no meio)
+    nunca substitui a versão anterior"""
+    arq = Path(arq)
+    tmp = arq.with_name(arq.name + ".tmp")
+    tmp.write_text(texto, encoding="utf-8")
+    os.replace(tmp, arq)
+
+
+def com_copia(nome, buscar, vazio_e_falha=True):
+    """Roda buscar(). Se der certo, salva o resultado em cache/fontes/<nome>.json.
+    Se falhar (ou vier vazio, quando vazio_e_falha), usa a última cópia salva e registra
+    um aviso. Sem cópia salva, o erro sobe para quem chamou.
+
+    Sem isso, uma fonte fora do ar virava silenciosamente "nenhum dado" no snapshot
+    (ex.: Atlas Águas fora do ar deixava todos os municípios sem açude ligado)."""
+    arq = CACHE / "fontes" / f"{nome}.json"
+    try:
+        dado = buscar()
+        if vazio_e_falha and not dado:
+            raise RuntimeError("resposta vazia")
+    except Exception as e:
+        if not arq.exists():
+            raise
+        salvo = json.loads(arq.read_text(encoding="utf-8"))
+        aviso(f"{nome}: {e}; usada a cópia salva em {salvo['em']}")
+        return salvo["dado"]
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    gravar(arq, json.dumps({"em": datetime.now().isoformat(timespec="minutes"), "dado": dado},
+                           ensure_ascii=False))
+    return dado
 
 
 def _baixar(url, timeout):
@@ -123,7 +168,7 @@ def num(txt):
         return None
 
 
-PALAVRAS_IGNORADAS = {"ACUDE", "BARRAGEM", "RESERVATORIO", "PUBLICO", "UHE", "AHE", "LAGOA",
+PALAVRAS_IGNORADAS = {"ACUDE", "BARRAGEM", "RESERVATORIO", "REPRESA", "PUBLICO", "UHE", "AHE", "LAGOA",
                       "DE", "DA", "DO", "DOS", "DAS", "E", "D", "ENG", "ENGENHEIRO", "DR",
                       "DOUTOR", "PRESIDENTE", "GOVERNADOR", "DEPUTADO", "SENADOR", "PE", "PADRE"}
 
@@ -155,21 +200,24 @@ def lista_sar():
     copia = CACHE / "lista_sar.html"
     try:
         t = get(SAR + "Medicao", tentativas=3, timeout=60)
-        copia.write_text(t, encoding="utf-8")
+        gravar(copia, t)
     except Exception as e:
         if not copia.exists():
             raise
         log(f"  SAR fora do ar ({e}); usando a lista salva da última execução")
         t = copia.read_text(encoding="utf-8")
-    res = []
+    res, vistos = [], set()
     for cod, nome in re.findall(r'<option value="(\d+)">([^<]*)', t):
         nome = html.unescape(nome).strip()
         m = re.match(r"(.*?)\s*\((\w\w)\)$", nome)
-        if not m or m.group(2) not in UF_COD:
-            continue
+        if not m or m.group(2) not in UF_COD or int(cod) in vistos:
+            continue  # o SAR às vezes lista o mesmo açude duas vezes (ex.: Cristalândia, 12541)
+        vistos.add(int(cod))
         res.append({"codigo": int(cod), "nome": m.group(1).strip().rstrip("*").strip(),
                     "uf": m.group(2), "sistema": "ne"})
     for cod, nome, uf, mun, lat, lng, cap in SIN:
+        if cod in vistos:
+            continue
         res.append({"codigo": cod, "nome": nome, "uf": uf, "sistema": "sin", "municipio": mun,
                     "lat": lat, "lng": lng, "cap": cap, "fonte_local": "fixa"})
     return res
@@ -229,7 +277,7 @@ def atualizar_serie(r):
     limite = (HOJE - timedelta(days=430)).isoformat()
     serie = {k: v for k, v in sorted(serie.items()) if k >= limite}
     dados = {"serie": serie, "cap": cap or antigo.get("cap")}
-    arq.write_text(json.dumps(dados), encoding="utf-8")
+    gravar(arq, json.dumps(dados))
     return r["codigo"], dados, None
 
 
@@ -250,6 +298,22 @@ def tendencia(serie, dias=60):
     if den == 0:
         return None
     return sum((p[0] - mx) * (p[1] - my) for p in pts) / den
+
+
+def ritmo(serie):
+    """Ritmo usado nas previsões: (p.p./dia, janela em dias) ou (None, None).
+
+    Por padrão é a reta dos últimos 60 dias. Se os últimos 30 dias vão no sentido
+    contrário (o açude virou: voltou a encher depois de cair, ou começou a cair depois
+    de encher), a reta de 60 dias mistura as duas fases e contradiz o que se vê no
+    gráfico. Nesse caso vale a reta dos últimos 30 dias."""
+    r60 = tendencia(serie, 60)
+    if r60 is None:
+        return None, None
+    r30 = tendencia(serie, 30)
+    if r30 is not None and (r30 > 0) != (r60 > 0):
+        return r30, 30
+    return r60, 60
 
 
 def valor_em(serie, alvo, tolerancia=12):
@@ -276,7 +340,7 @@ def indicadores(serie):
         return None
     ultima_data = max(serie)
     pct, vol, cota = serie[ultima_data]
-    incl = tendencia(serie)
+    incl, janela = ritmo(serie)
     ref = date.fromisoformat(ultima_data)
     mensal, ultimo = [], None
     por_mes = {}
@@ -297,6 +361,7 @@ def indicadores(serie):
     return {
         "pct": pct, "vol": vol, "cota": cota, "data": ultima_data,
         "tendencia_pp_dia": None if incl is None else round(incl, 4),
+        "tendencia_janela_dias": janela,  # 60, ou 30 quando o açude virou de sentido
         "previsao": prev,
         "autonomia_dias": autonomia,
         "ano_anterior": valor_em(serie, ref - timedelta(days=365)),
@@ -311,7 +376,8 @@ def nome_bonito(nome):
     """'JATOBÁ II (DO CAIS)' -> 'Jatobá II (do Cais)'"""
     s = nome.title()
     s = re.sub(r"\b(Ii|Iii|Iv|Vi|Vii|Viii|Ix|Xi|Xii)\b", lambda m: m.group(1).upper(), s)
-    s = re.sub(r"(?<=\w )(Da|De|Do|Das|Dos|E)\b", lambda m: m.group(1).lower(), s)
+    # preposição depois de uma palavra ("Santo Antônio do Ouro") ou de " (" ("Jatobá II (do Cais)")
+    s = re.sub(r"(?:(?<=\w )|(?<= \())(Da|De|Do|Das|Dos|E)\b(?!\.)", lambda m: m.group(1).lower(), s)  # "E." é inicial
     s = re.sub(r"\bD'(\w)", lambda m: "d'" + m.group(1).upper(), s)
     return s
 
@@ -328,13 +394,13 @@ def localizar(reservatorios):
     por_uf = {}
     for uf in UF_COD:
         try:
-            fs = arcgis("IG/SNISB/MapServer/0",
-                        f"ING_SG_UFMUNICIPIO='{uf}' AND BAR_NU_CAP_TOTAL_RESERV>=0.3",
-                        "BAR_NM_NOME,BAR_NM_SECUNDARIO,BAR_NU_LATITUDE,BAR_NU_LONGITUDE,"
-                        "BAR_NU_CAP_TOTAL_RESERV,ING_NM_MUNICIPIO")
-            por_uf[uf] = [f["attributes"] for f in fs]
+            por_uf[uf] = com_copia(f"snisb_{uf}", lambda uf=uf: [f["attributes"] for f in arcgis(
+                "IG/SNISB/MapServer/0",
+                f"ING_SG_UFMUNICIPIO='{uf}' AND BAR_NU_CAP_TOTAL_RESERV>=0.3",
+                "BAR_NM_NOME,BAR_NM_SECUNDARIO,BAR_NU_LATITUDE,BAR_NU_LONGITUDE,"
+                "BAR_NU_CAP_TOTAL_RESERV,ING_NM_MUNICIPIO")])
         except Exception as e:
-            log(f"  SNISB {uf}: {e}")
+            aviso(f"SNISB {uf}: {e}; sem cópia salva, açudes do estado não são localizados pelo SNISB")
             por_uf[uf] = []
     achados = 0
     for r in reservatorios:
@@ -351,7 +417,7 @@ def localizar(reservatorios):
                 melhor, nota = b, s
         if melhor and nota >= 0.66 and melhor["BAR_NU_LATITUDE"]:
             r.update(lat=round(melhor["BAR_NU_LATITUDE"], 5), lng=round(melhor["BAR_NU_LONGITUDE"], 5),
-                     municipio=(melhor["ING_NM_MUNICIPIO"] or "").title(), fonte_local="SNISB")
+                     municipio=nome_bonito(melhor["ING_NM_MUNICIPIO"] or ""), fonte_local="SNISB")
             achados += 1
     log(f"  {achados} reservatórios localizados pelo SNISB")
 
@@ -360,73 +426,121 @@ def localizar(reservatorios):
 def captacoes():
     log("Buscando captações de abastecimento (Atlas Águas)…")
     out = []
-    for cod in UFS:
-        try:
-            fs = arcgis("AtlasAguas2020/captacoes/MapServer/1", f"cd_ibge LIKE '{cod}%'",
-                        "cd_ibge,nm_municip,nm_massa_d,sistema,populacao_", geometria=True)
-        except Exception as e:
-            log(f"  captações {UFS[cod]}: {e}")
-            continue
-        for f in fs:
+    def buscar(cod):
+        lista = []
+        for f in arcgis("AtlasAguas2020/captacoes/MapServer/1", f"cd_ibge LIKE '{cod}%'",
+                        "cd_ibge,nm_municip,nm_massa_d,sistema,populacao_", geometria=True):
             a = f["attributes"]
             pts = (f.get("geometry") or {}).get("points") or []
-            out.append({"massa": (a.get("nm_massa_d") or "").strip(),
-                        "sistema": a.get("sistema"),
-                        "pop": a.get("populacao_"),
-                        "municipios": re.findall(r"\d{7}", a.get("cd_ibge") or ""),
-                        "ponto": pts[0] if pts else None})
+            lista.append({"massa": (a.get("nm_massa_d") or "").strip(),
+                          "sistema": a.get("sistema"),
+                          "pop": a.get("populacao_"),
+                          "municipios": re.findall(r"\d{7}", a.get("cd_ibge") or ""),
+                          "ponto": pts[0] if pts else None})
+        return lista
+
+    for cod in UFS:
+        try:
+            out.extend(com_copia(f"captacoes_{UFS[cod]}", lambda cod=cod: buscar(cod)))
+        except Exception as e:
+            aviso(f"captações {UFS[cod]}: {e}; sem cópia salva, municípios do estado ficam sem açude ligado")
     log(f"  {len(out)} captações superficiais")
     return out
 
 
+RAIO_CAPTACAO_KM = 2.0  # captação sem nome que case: liga ao açude monitorado a até esta distância
+
+
+def distancia_km(lat1, lng1, lat2, lng2):
+    """distância aproximada (equiretangular), boa para poucos quilômetros"""
+    p = math.pi / 180
+    x = (lng2 - lng1) * p * math.cos((lat1 + lat2) / 2 * p)
+    y = (lat2 - lat1) * p
+    return 6371 * math.hypot(x, y)
+
+
 def ligar_captacoes(capts, reservatorios):
-    """associa cada captação a um reservatório monitorado pelo nome do corpo d'água"""
+    """Associa cada captação a um reservatório monitorado.
+
+    1º pelo nome do corpo d'água. 2º, para captação sem nome ou cujo nome não casou,
+    pelo açude monitorado mais próximo do ponto de captação, se estiver a até
+    RAIO_CAPTACAO_KM (só açudes localizados pelo SNISB ou com posição fixa). Metade das
+    captações superficiais do Atlas Águas não traz o nome do corpo d'água; nas que trazem,
+    o açude mais próximo a até 2 km é o mesmo do nome em 98% dos casos."""
     por_uf = {}
     for r in reservatorios:
         por_uf.setdefault(r["uf"], []).append(r)
+    sin = [r for r in reservatorios if r["sistema"] == "sin"]
+    com_posicao = [r for r in reservatorios
+                   if r.get("lat") is not None and r.get("fonte_local") in ("SNISB", "fixa")]
     ligacoes = {}  # cod_ibge -> set(codigo SAR)
+    por_nome = por_distancia = 0
     for c in capts:
-        if not c["massa"] or not c["municipios"]:
+        if not c["municipios"]:
             continue
-        uf = UFS.get(c["municipios"][0][:2])
-        candidatos = por_uf.get(uf, []) + [r for r in reservatorios if r["sistema"] == "sin"]
         melhor, nota = None, 0
-        for r in candidatos:
-            s = semelhanca(c["massa"], r["nome"])
-            if s > nota:
-                melhor, nota = r, s
+        if c["massa"]:
+            uf = UFS.get(c["municipios"][0][:2])
+            for r in por_uf.get(uf, []) + sin:
+                s = semelhanca(c["massa"], r["nome"])
+                if s > nota:
+                    melhor, nota = r, s
         if melhor and nota >= 0.66:
-            for m in c["municipios"]:
-                ligacoes.setdefault(m, set()).add(melhor["codigo"])
+            por_nome += 1
             if melhor.get("lat") is None and c["ponto"]:
                 melhor.update(lng=round(c["ponto"][0], 5), lat=round(c["ponto"][1], 5),
                               fonte_local="Atlas Águas (captação)")
+        elif c["ponto"] and com_posicao:
+            lng, lat = c["ponto"][0], c["ponto"][1]
+            perto = min(com_posicao, key=lambda r: distancia_km(lat, lng, r["lat"], r["lng"]))
+            if distancia_km(lat, lng, perto["lat"], perto["lng"]) > RAIO_CAPTACAO_KM:
+                continue
+            melhor = perto
+            por_distancia += 1
+        else:
+            continue
+        for m in c["municipios"]:
+            ligacoes.setdefault(m, set()).add(melhor["codigo"])
+    log(f"  captações ligadas a açude monitorado: {por_nome} pelo nome, {por_distancia} pela distância")
     return ligacoes
 
 
 # ---------------------------------------------------------------- IBGE
 def ibge_municipios():
     log("Buscando municípios e população (IBGE)…")
-    mun = {}
-    for m in get_json("https://servicodados.ibge.gov.br/api/v1/localidades/regioes/2/municipios"):
-        uf = m["microrregiao"]["mesorregiao"]["UF"]["sigla"] if m.get("microrregiao") else \
-            m["regiao-imediata"]["regiao-intermediaria"]["UF"]["sigla"]
-        mun[str(m["id"])] = {"nome": m["nome"], "uf": uf, "pop": None}
+    def lista():
+        out = {}
+        for m in get_json("https://servicodados.ibge.gov.br/api/v1/localidades/regioes/2/municipios"):
+            uf = m["microrregiao"]["mesorregiao"]["UF"]["sigla"] if m.get("microrregiao") else \
+                m["regiao-imediata"]["regiao-intermediaria"]["UF"]["sigla"]
+            out[str(m["id"])] = {"nome": m["nome"], "uf": uf}
+        return out
+
+    def populacao(cod):
+        d = get_json("https://servicodados.ibge.gov.br/api/v3/agregados/4709/periodos/2022/"
+                     f"variaveis/93?localidades=N6%5BN3%5B{cod}%5D%5D")
+        return {s["localidade"]["id"]: int(s["serie"]["2022"]) for s in d[0]["resultados"][0]["series"]}
+
+    mun = {k: {**v, "pop": None} for k, v in com_copia("ibge_municipios", lista).items()}
     for cod in UFS:
         try:
-            d = get_json("https://servicodados.ibge.gov.br/api/v3/agregados/4709/periodos/2022/"
-                         f"variaveis/93?localidades=N6%5BN3%5B{cod}%5D%5D")
-            for s in d[0]["resultados"][0]["series"]:
-                i = s["localidade"]["id"]
+            for i, pop in com_copia(f"ibge_populacao_{UFS[cod]}", lambda cod=cod: populacao(cod)).items():
                 if i in mun:
-                    mun[i]["pop"] = int(s["serie"]["2022"])
+                    mun[i]["pop"] = pop
         except Exception as e:
-            log(f"  população {UFS[cod]}: {e}")
+            aviso(f"população {UFS[cod]}: {e}; sem cópia salva, municípios do estado ficam sem população")
     arq = GEO / "municipios.geojson"
     if not arq.exists() or not RAPIDO:
-        g = get("https://servicodados.ibge.gov.br/api/v3/malhas/regioes/2?formato="
-                "application/vnd.geo+json&intrarregiao=municipio&qualidade=minima", timeout=240)
-        arq.write_text(g, encoding="utf-8")
+        try:
+            g = get("https://servicodados.ibge.gov.br/api/v3/malhas/regioes/2?formato="
+                    "application/vnd.geo+json&intrarregiao=municipio&qualidade=minima", timeout=240)
+            if not json.loads(g).get("features"):  # confere antes de substituir a malha boa
+                raise RuntimeError("malha sem polígonos")
+            gravar(arq, g)
+        except Exception as e:
+            if not arq.exists():
+                raise
+            aviso(f"malha municipal do IBGE: {e}; mantida a malha salva")
     g = json.loads(arq.read_text(encoding="utf-8"))
     for f in g["features"]:
         cod = str(f["properties"].get("codarea"))
@@ -448,10 +562,15 @@ def centroide(geom):
 # ---------------------------------------------------------------- transposição
 def transposicao():
     arq = GEO / "transposicao.geojson"
-    if arq.exists() and RAPIDO and (CACHE / "pisf_mun.json").exists():
-        b = json.loads((CACHE / "pisf_mun.json").read_text())
-        if isinstance(b, dict):
-            return b
+    copia = CACHE / "fontes" / "pisf_municipios.json"
+    antiga = CACHE / "pisf_mun.json"  # nome usado antes de cache/fontes/
+    if arq.exists() and RAPIDO:
+        if copia.exists():
+            return json.loads(copia.read_text(encoding="utf-8"))["dado"]
+        if antiga.exists():
+            b = json.loads(antiga.read_text(encoding="utf-8"))
+            if isinstance(b, dict):
+                return b
     log("Buscando canais da Transposição do São Francisco (Atlas Águas)…")
     feats = []
     try:
@@ -462,39 +581,50 @@ def transposicao():
                 feats.append({"type": "Feature", "properties": f["attributes"],
                               "geometry": {"type": "MultiLineString",
                                            "coordinates": [[[round(x, 4), round(y, 4)] for x, y in p] for p in paths]}})
-        arq.write_text(json.dumps({"type": "FeatureCollection", "features": feats}), encoding="utf-8")
+        if not feats:  # não troca os canais salvos por uma camada vazia
+            raise RuntimeError("nenhum trecho de canal na resposta")
+        gravar(arq, json.dumps({"type": "FeatureCollection", "features": feats}))
     except Exception as e:
-        log(f"  canais PISF: {e}")
-    beneficiados = {}  # cod_ibge -> ano em que passa a ser beneficiado (2020, 2025, 2035…)
-    try:
+        aviso(f"canais da transposição: {e}; mantida a camada salva")
+
+    def buscar_beneficiados():
+        out = {}  # cod_ibge -> ano em que passa a ser beneficiado (2020, 2025, 2035…)
         for f in arcgis("AtlasAguas2020/PISF_SNIRH3/MapServer/5", "1=1", "cod_ibge,ben_pisf"):
             a = f["attributes"]
             ano = re.search(r"Beneficiados em (\d{4})", a.get("ben_pisf") or "")
             if a.get("cod_ibge") and ano:
-                beneficiados[str(int(float(a["cod_ibge"])))] = int(ano.group(1))
-        (CACHE / "pisf_mun.json").write_text(json.dumps(beneficiados))
+                out[str(int(float(a["cod_ibge"])))] = int(ano.group(1))
+        return out
+
+    try:
+        beneficiados = com_copia("pisf_municipios", buscar_beneficiados)
     except Exception as e:
-        log(f"  municípios PISF: {e}")
-    log(f"  {len(feats)} trechos de canal, {len(beneficiados)} municípios beneficiados")
+        beneficiados = json.loads(antiga.read_text(encoding="utf-8")) if antiga.exists() else {}
+        aviso(f"municípios da transposição: {e}; "
+              + ("usada a cópia antiga" if beneficiados else "sem cópia salva, campo pisf fica vazio"))
+    log(f"  {len(feats)} trechos de canal baixados, {len(beneficiados)} municípios beneficiados")
     return beneficiados
 
 
 # ---------------------------------------------------------------- monitor de secas
 def monitor_secas():
     log("Buscando Monitor de Secas (ANA/FUNCEME)…")
+    def buscar(cod, uf):
+        d = get_json(f"https://apimsbr.ana.gov.br/rpc/v1/dados-tabulares-monitor?tipo_area=1&area={cod}")
+        lista = d["data"]["list"]
+        ult = max(lista, key=lambda x: (x["mapa"]["ano"], x["mapa"]["mes"]))
+        areas = {a["categoria"]: a["area"] for a in ult["areas"]}
+        return {"mapa": ult["mapa"]["nome"], "imagem":
+                "https://ana-monitor-secas-files.s3.sa-east-1.amazonaws.com/" + ult["mapa"]["path"],
+                "km2": areas,
+                "pct": {k: round(100 * v / UF_AREA_KM2[uf], 1) for k, v in areas.items()}}
+
     out = {}
     for cod, uf in UFS.items():
         try:
-            d = get_json(f"https://apimsbr.ana.gov.br/rpc/v1/dados-tabulares-monitor?tipo_area=1&area={cod}")
-            lista = d["data"]["list"]
-            ult = max(lista, key=lambda x: (x["mapa"]["ano"], x["mapa"]["mes"]))
-            areas = {a["categoria"]: a["area"] for a in ult["areas"]}
-            out[uf] = {"mapa": ult["mapa"]["nome"], "imagem":
-                       "https://ana-monitor-secas-files.s3.sa-east-1.amazonaws.com/" + ult["mapa"]["path"],
-                       "km2": areas,
-                       "pct": {k: round(100 * v / UF_AREA_KM2[uf], 1) for k, v in areas.items()}}
+            out[uf] = com_copia(f"secas_{uf}", lambda cod=cod, uf=uf: buscar(cod, uf))
         except Exception as e:
-            log(f"  monitor de secas {uf}: {e}")
+            aviso(f"monitor de secas {uf}: {e}; sem cópia salva, o estado fica sem dado de seca")
     return out
 
 
@@ -504,7 +634,13 @@ def chuva_pontos(itens, rotulo):
     Grava em item["_chuva"] = {"dias": [...], "mm": [...], "prob": [...]}."""
     pts = [x for x in itens if x.get("_lat") is not None]
     log(f"Buscando chuva observada e prevista para {len(pts)} {rotulo} (Open-Meteo)…")
+    # cópia por ponto: se um lote falhar, os pontos dele usam a chuva baixada há até
+    # CHUVA_COPIA_DIAS dias (marcada com "copia", fora da média por estado)
+    arq_copia = CACHE / "fontes" / f"chuva_{rotulo}.json"
+    copia = json.loads(arq_copia.read_text(encoding="utf-8")) if arq_copia.exists() else {}
+    chave = lambda x: f"{x['_lat']},{x['_lng']}"  # noqa: E731
     lote_n = 100
+    sem_chuva = 0
     for i in range(0, len(pts), lote_n):
         lote = pts[i:i + lote_n]
         q = urllib.parse.urlencode({
@@ -522,13 +658,27 @@ def chuva_pontos(itens, rotulo):
                     x["_chuva"] = {"dias": r["daily"]["time"],
                                    "mm": [round(v or 0, 1) for v in r["daily"]["precipitation_sum"]],
                                    "prob": r["daily"].get("precipitation_probability_max")}
+                    copia[chave(x)] = {"em": HOJE.isoformat(), "c": x["_chuva"]}
                 break
             except Exception as e:
                 if tentativa == 2:
                     log(f"  chuva lote {i}: {e}")
+                    limite = (HOJE - timedelta(days=CHUVA_COPIA_DIAS)).isoformat()
+                    for x in lote:
+                        salvo = copia.get(chave(x))
+                        if salvo and salvo["em"] >= limite:
+                            x["_chuva"] = {**salvo["c"], "copia": True}
+                        else:
+                            sem_chuva += 1
                 else:
                     time.sleep(30)  # limite de uso por minuto
         time.sleep(11)  # respeita o limite gratuito (600 chamadas/min por local)
+    usados = sum(1 for x in pts if (x.get("_chuva") or {}).get("copia"))
+    if usados or sem_chuva:
+        aviso(f"chuva de {rotulo}: {usados} pontos com a cópia de até {CHUVA_COPIA_DIAS} dias, "
+              f"{sem_chuva} sem dado")
+    arq_copia.parent.mkdir(parents=True, exist_ok=True)
+    gravar(arq_copia, json.dumps(copia))
 
 
 def resumo_chuva(c):
@@ -654,7 +804,7 @@ def main():
         for m in mun.values():
             bruto = m.pop("_chuva", None)
             m["chuva"] = resumo_chuva(bruto)
-            if bruto:
+            if bruto and not bruto.get("copia"):  # média por estado só com a chuva de hoje
                 ac = chuva_estado.setdefault(m["uf"], {"dias": bruto["dias"], "soma": [0.0] * len(bruto["mm"]), "n": 0})
                 if len(bruto["mm"]) == len(ac["soma"]):
                     ac["soma"] = [a + b for a, b in zip(ac["soma"], bruto["mm"])]
@@ -743,7 +893,7 @@ def main():
                                      + f"; abastece {len(r['municipios'])} município(s)"})
 
     saida = {
-        "gerado_em": datetime.now().isoformat(timespec="minutes"),
+        "gerado_em": datetime.now().astimezone().isoformat(timespec="minutes"),  # com fuso: -03:00
         "meses": meses_ultimos(),
         "fontes": {
             "volumes": "ANA — Sistema de Acompanhamento de Reservatórios (SAR)",
@@ -761,8 +911,9 @@ def main():
         "municipios": municipios,
         "estados": estados,
         "alertas": alertas,
+        "avisos": AVISOS,
     }
-    SAIDA.write_text(json.dumps(saida, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    gravar(SAIDA, json.dumps(saida, ensure_ascii=False, separators=(",", ":")))
 
     com_dado = sum(1 for r in reservatorios if r["ind"])
     no_mapa = sum(1 for r in reservatorios if r["lat"] is not None)
@@ -772,6 +923,8 @@ def main():
     log(f"  reservatórios: {len(reservatorios)} | com medição: {com_dado} | no mapa: {no_mapa}")
     log(f"  municípios: {len(municipios)} | ligados a açude monitorado: {ligados}")
     log(f"  alertas: {len(alertas)}")
+    if AVISOS:
+        log(f"  {len(AVISOS)} aviso(s) de fonte com problema (veja \"avisos\" no dados.json)")
 
 
 if __name__ == "__main__":

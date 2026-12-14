@@ -32,13 +32,45 @@ A tarefa "Acude Vivo - atualizar dados" do Agendador de Tarefas do Windows roda 
 
 Se a ANA estiver fora do ar, o script usa o último histórico salvo dos açudes e atualiza o resto (chuva, IBGE, Monitor de Secas).
 
+### Quando uma fonte falha
+
+Cada fonte (SNISB, Atlas Águas, IBGE, transposição, Monitor de Secas) é salva em `cache/fontes/` toda vez que responde. Se no dia seguinte ela falhar ou vier vazia, a coleta usa essa cópia e registra o problema na lista `avisos` do `dados.json`. A chuva usa a cópia de cada ponto por até 3 dias. Os arquivos são gravados de forma atômica: uma coleta interrompida no meio nunca deixa um arquivo pela metade.
+
+### Validação antes do envio
+
+`validar_snapshot.py` confere o formato e compara o snapshot novo com o do último commit. Se alguma contagem cair além do limite (municípios ligados a açude, açudes com medição, açudes no mapa, população, chuva, Monitor de Secas, transposição), o envio é cancelado e os arquivos voltam à última versão enviada. O motivo fica no registro em `logs\`.
+
+```
+uv run validar_snapshot.py                 # formato + comparação com o último commit
+uv run validar_snapshot.py --sem-comparar  # só o formato (ex.: depois de --rapido, que não baixa chuva)
+```
+
+Se a queda for real (por exemplo, a ANA tirou açudes do SAR), defina `ACUDE_VIVO_SEM_COMPARAR=1` no ambiente da tarefa por um dia.
+
+### Segurança da tarefa diária
+
+- Só envia a partir da branch `main` (ou da que estiver em `ACUDE_VIVO_BRANCH`). Em outra branch, registra o erro e não faz nada.
+- Se o `git pull` falhar, desfaz o rebase e para, em vez de seguir com o repositório pela metade.
+- Uma trava em `logs\atualizacao.trava` impede duas execuções ao mesmo tempo; uma trava com mais de 3 horas é ignorada.
+- Se o envio for recusado porque a `main` andou, traz as novidades e tenta de novo, até 3 vezes.
+
+## Testes
+
+```
+uv run python -m unittest discover -s tests
+```
+
+Cobrem os indicadores (tendência, previsão, autonomia), os nomes, a chuva, as cópias das fontes e o validador. Rodam no CI a cada PR.
+
 ## Arquivos
 
 | Arquivo | O que é |
 |---|---|
 | `atualizar_dados.py` | Baixa os dados públicos e gera o snapshot |
 | `gerar_graficos.py` | Gera os gráficos SVG do README em `docs/graficos` |
-| `cache/` | Histórico salvo dos açudes (fora do git; pode apagar, será baixado de novo) |
+| `validar_snapshot.py` | Confere o snapshot antes do envio |
+| `tests/` | Testes (só biblioteca padrão) |
+| `cache/` | Histórico salvo dos açudes e cópias das fontes em `cache/fontes/` (fora do git; pode apagar, será baixado de novo) |
 | `dados_externos/` | Suas planilhas de decretos e carro-pipa (fora do git, exceto os modelos) |
 
 ## Decretos de emergência e Carro-Pipa
